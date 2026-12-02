@@ -655,8 +655,10 @@ fn build_script_within(herdr: &str, feed: Option<&str>, list_most: Duration) -> 
         "if ! command -v \"$H\" >/dev/null 2>&1; then echo '{MARK}missing'; exit 0; fi\n"
     ));
     s.push_str(&format!("echo '{MARK}version'; \"$H\" --version 2>&1\n"));
+    // Only for choosing how to go in: limited like the others, and an answer that fails or runs
+    // out of time is dropped, so the read goes on with no protocol (intent 0939).
     s.push_str(&format!(
-        "echo '{MARK}client'; \"$H\" status client 2>/dev/null\n"
+        "echo '{MARK}client'; $T \"$H\" status client 2>/dev/null || true\n"
     ));
     s.push_str(&format!(
         "echo '{MARK}keys'; grep -q kerdr_jump \"${{HERDR_CONFIG_PATH:-$HOME/.config/herdr/config.toml}}\" 2>/dev/null && echo yes || echo no\n"
@@ -1485,6 +1487,47 @@ esac
                 data.snapshots["stuck"].as_ref().err().unwrap(),
                 SESSION_SILENT
             );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_client_protocol_is_read_and_a_stuck_or_unknown_one_costs_nothing_else() {
+        // How Kerdr goes into another machine's session depends on it (intent 0939); an old
+        // herdr without `status client`, or one that hangs there, leaves it unknown and the
+        // rest of the read as it was, with or without a `timeout` command.
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            ("echo 'version: 0.9.5'; echo 'protocol: 22'", Some(22)),
+            ("echo 'unknown command' >&2; exit 2", None),
+            ("exec sleep 60", None),
+        ];
+        for (client, want) in cases {
+            for has_timeout in [true, false] {
+                if has_timeout && !timeout_here() {
+                    continue;
+                }
+                let fake = format!(
+                    r#"#!/bin/sh
+case "$*" in
+  --version) echo "herdr 0.9.5";;
+  "status client") {client};;
+  "session list --json") echo '{{"sessions":[{{"name":"web","running":true}}]}}';;
+  *"api snapshot") echo "{{\"result\":{{\"snapshot\":{{\"workspaces\":[]}}}}}}";;
+esac
+"#
+                );
+                let script = limited_script(dir.path(), &fake, has_timeout);
+                let t = Instant::now();
+                let out = transport::run_script(&Target::Local, &script, Duration::from_secs(20));
+                assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+                let data = read(&Target::Local, &out, false).ok().expect("read works");
+                assert_eq!(data.protocol, want, "{client}, timeout: {has_timeout}");
+                assert!(
+                    data.snapshots["web"].is_ok(),
+                    "{client}, timeout: {has_timeout}"
+                );
+            }
         }
     }
 
