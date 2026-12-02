@@ -990,6 +990,7 @@ mod tests {
             m.data = Some(MachineData {
                 host: Some(name.into()),
                 version: Some(server.into()),
+                protocol: Some(22),
                 sessions: vec![SessionInfo {
                     name: "ARK".into(),
                     running: true,

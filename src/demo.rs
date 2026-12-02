@@ -159,6 +159,7 @@ pub fn machines(away: bool) -> Vec<MachineState> {
     laptop.data = Some(MachineData {
         host: Some("laptop".into()),
         version: Some("0.9.5".into()),
+        protocol: Some(22),
         sessions: vec![session("web")],
         snapshots: [("web".to_string(), Ok(laptop_snap))].into_iter().collect(),
         keys: true,
@@ -222,6 +223,7 @@ pub fn machines(away: bool) -> Vec<MachineState> {
     build_box.data = Some(MachineData {
         host: Some("build-box".into()),
         version: Some("0.9.5".into()),
+        protocol: Some(22),
         sessions: vec![session("api"), session("background")],
         snapshots: [
             ("api".to_string(), Ok(box_snap)),

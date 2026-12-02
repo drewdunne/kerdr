@@ -138,15 +138,27 @@ pub enum Via {
     /// `herdr --remote`: herdr draws here and the session runs there.
     Remote,
     /// herdr runs there and is drawn over SSH. Used when that session's herdr is older than this
-    /// machine's: `herdr --remote` would then stop to ask whether to restart the other machine's
-    /// server, which stops every agent in it.
+    /// machine's and speaks another protocol: `herdr --remote` would then stop to ask whether to
+    /// restart the other machine's server, which stops every agent in it. A window drawn this way
+    /// can't take a pasted image (herdr's `remote_image_paste` works only in `herdr --remote`).
     Ssh,
 }
 
-/// Picks how to attach: plain SSH when the session's server is older than this machine's herdr.
-pub fn choose_via(machine: &Machine, server: Option<&str>, here: Option<&str>) -> Via {
+/// Picks how to attach: `herdr --remote` when the session's server speaks the same protocol as
+/// this machine's herdr, or is the same herdr or newer; plain SSH otherwise. An older server on the
+/// same protocol is attached without herdr asking anything (herdr 0.9.5 to 0.9.1, both protocol
+/// 22), and only `herdr --remote` carries a pasted image across (intent 0939).
+pub fn choose_via(
+    machine: &Machine,
+    server: Option<&str>,
+    here: Option<&str>,
+    same_protocol: bool,
+) -> Via {
     if machine.is_local() {
         return Via::Local;
+    }
+    if same_protocol {
+        return Via::Remote;
     }
     let (Some(server), Some(here)) = (
         server.and_then(herdr::parse_version),
@@ -161,7 +173,7 @@ pub fn choose_via(machine: &Machine, server: Option<&str>, here: Option<&str>) -
 /// same version as this one's. Anything else goes through `herdr --remote` or SSH, which handle a
 /// difference between them.
 pub fn same_herdr(machine: &Machine, server: Option<&str>, here: Option<&str>) -> bool {
-    choose_via(machine, server, here) == Via::Remote
+    choose_via(machine, server, here, false) == Via::Remote
         && server.and_then(herdr::parse_version) == here.and_then(herdr::parse_version)
 }
 
@@ -1461,18 +1473,35 @@ esac
     #[test]
     fn older_servers_are_reached_over_plain_ssh() {
         let remote = machine(Some("server"));
-        assert_eq!(choose_via(&remote, Some("0.9.1"), Some("0.9.3")), Via::Ssh);
         assert_eq!(
-            choose_via(&remote, Some("0.9.5"), Some("0.9.5")),
+            choose_via(&remote, Some("0.9.1"), Some("0.9.3"), false),
+            Via::Ssh
+        );
+        assert_eq!(
+            choose_via(&remote, Some("0.9.5"), Some("0.9.5"), false),
             Via::Remote
         );
         assert_eq!(
-            choose_via(&remote, Some("0.9.5"), Some("0.9.3")),
+            choose_via(&remote, Some("0.9.5"), Some("0.9.3"), false),
             Via::Remote
         );
-        assert_eq!(choose_via(&remote, None, Some("0.9.3")), Via::Ssh);
+        assert_eq!(choose_via(&remote, None, Some("0.9.3"), false), Via::Ssh);
         assert_eq!(
-            choose_via(&machine(None), Some("0.9.1"), Some("0.9.3")),
+            choose_via(&machine(None), Some("0.9.1"), Some("0.9.3"), false),
+            Via::Local
+        );
+    }
+
+    #[test]
+    fn older_servers_on_the_same_protocol_are_reached_with_herdr_remote() {
+        // herdr --remote is what carries a pasted image; plain SSH can't (intent 0939).
+        let remote = machine(Some("server"));
+        assert_eq!(
+            choose_via(&remote, Some("0.9.1"), Some("0.9.5"), true),
+            Via::Remote
+        );
+        assert_eq!(
+            choose_via(&machine(None), Some("0.9.1"), Some("0.9.5"), true),
             Via::Local
         );
     }

@@ -156,6 +156,10 @@ impl Conn {
 pub struct MachineData {
     pub host: Option<String>,
     pub version: Option<String>,
+    /// The protocol this machine's herdr client speaks (`herdr status client`), when it says.
+    /// A session whose server speaks the same one can be reached with `herdr --remote` even
+    /// when that server is an older herdr (intent 0939).
+    pub protocol: Option<u32>,
     pub sessions: Vec<SessionInfo>,
     pub snapshots: BTreeMap<String, Result<Snapshot, String>>,
     /// Whether Kerdr's two keys are in that machine's herdr config (`kerdr herdr-keys --install`).
@@ -651,6 +655,11 @@ fn build_script_within(herdr: &str, feed: Option<&str>, list_most: Duration) -> 
         "if ! command -v \"$H\" >/dev/null 2>&1; then echo '{MARK}missing'; exit 0; fi\n"
     ));
     s.push_str(&format!("echo '{MARK}version'; \"$H\" --version 2>&1\n"));
+    // Only for choosing how to go in: limited like the others, and an answer that fails or runs
+    // out of time is dropped, so the read goes on with no protocol (intent 0939).
+    s.push_str(&format!(
+        "echo '{MARK}client'; $T \"$H\" status client 2>/dev/null || true\n"
+    ));
     s.push_str(&format!(
         "echo '{MARK}keys'; grep -q kerdr_jump \"${{HERDR_CONFIG_PATH:-$HOME/.config/herdr/config.toml}}\" 2>/dev/null && echo yes || echo no\n"
     ));
@@ -687,6 +696,7 @@ pub struct Sections {
     pub host: Option<String>,
     pub missing: bool,
     pub version: Option<String>,
+    pub client: Option<String>,
     pub sessions: Option<String>,
     pub keys: Option<bool>,
     pub snapshots: Vec<(String, String)>,
@@ -704,6 +714,7 @@ pub fn split_sections(text: &str) -> Sections {
             match name.as_str() {
                 "host" => out.host = Some(body.trim().to_string()),
                 "version" => out.version = Some(body.trim().to_string()),
+                "client" => out.client = Some(body),
                 "sessions" => out.sessions = Some(body),
                 "keys" => out.keys = Some(body.trim() == "yes"),
                 "feed" => out.feed = Some(body),
@@ -806,6 +817,10 @@ fn read(target: &Target, out: &transport::Output, feed_due: bool) -> Result<Mach
     Ok(MachineData {
         host: sections.host,
         version: herdr::parse_version(&version_text).map(herdr::version_string),
+        protocol: sections
+            .client
+            .as_deref()
+            .and_then(herdr::parse_client_protocol),
         sessions,
         snapshots,
         keys: sections.keys.unwrap_or(false),
@@ -1472,6 +1487,47 @@ esac
                 data.snapshots["stuck"].as_ref().err().unwrap(),
                 SESSION_SILENT
             );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_client_protocol_is_read_and_a_stuck_or_unknown_one_costs_nothing_else() {
+        // How Kerdr goes into another machine's session depends on it (intent 0939); an old
+        // herdr without `status client`, or one that hangs there, leaves it unknown and the
+        // rest of the read as it was, with or without a `timeout` command.
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            ("echo 'version: 0.9.5'; echo 'protocol: 22'", Some(22)),
+            ("echo 'unknown command' >&2; exit 2", None),
+            ("exec sleep 60", None),
+        ];
+        for (client, want) in cases {
+            for has_timeout in [true, false] {
+                if has_timeout && !timeout_here() {
+                    continue;
+                }
+                let fake = format!(
+                    r#"#!/bin/sh
+case "$*" in
+  --version) echo "herdr 0.9.5";;
+  "status client") {client};;
+  "session list --json") echo '{{"sessions":[{{"name":"web","running":true}}]}}';;
+  *"api snapshot") echo "{{\"result\":{{\"snapshot\":{{\"workspaces\":[]}}}}}}";;
+esac
+"#
+                );
+                let script = limited_script(dir.path(), &fake, has_timeout);
+                let t = Instant::now();
+                let out = transport::run_script(&Target::Local, &script, Duration::from_secs(20));
+                assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+                let data = read(&Target::Local, &out, false).ok().expect("read works");
+                assert_eq!(data.protocol, want, "{client}, timeout: {has_timeout}");
+                assert!(
+                    data.snapshots["web"].is_ok(),
+                    "{client}, timeout: {has_timeout}"
+                );
+            }
         }
     }
 
