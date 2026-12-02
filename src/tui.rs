@@ -1529,16 +1529,24 @@ fn keys_on(app: &App, mi: usize) -> bool {
     app.machines[mi].data.as_ref().is_some_and(|d| d.keys)
 }
 
-/// How to attach to a session: the session's own herdr version against this machine's.
+/// How to attach to a session: the session's own herdr version and protocol against this
+/// machine's.
 fn via_for(app: &App, mi: usize, session: &str) -> jump::Via {
     let m = &app.machines[mi];
-    let server = m.snapshot(session).and_then(|s| s.version.clone());
-    let here = app
-        .machines
-        .first()
-        .and_then(|h| h.data.as_ref())
-        .and_then(|d| d.version.clone());
-    jump::choose_via(&m.machine, server.as_deref(), here.as_deref())
+    let snapshot = m.snapshot(session);
+    let server = snapshot.and_then(|s| s.version.clone());
+    let here_data = app.machines.first().and_then(|h| h.data.as_ref());
+    let here = here_data.and_then(|d| d.version.clone());
+    let same_protocol = matches!(
+        (snapshot.and_then(|s| s.protocol), here_data.and_then(|d| d.protocol)),
+        (Some(a), Some(b)) if a == b
+    );
+    jump::choose_via(
+        &m.machine,
+        server.as_deref(),
+        here.as_deref(),
+        same_protocol,
+    )
 }
 
 /// Ctrl+Space Space from a workspace Kerdr went into by itself: on to the next card that needs you.

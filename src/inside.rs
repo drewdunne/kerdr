@@ -987,6 +987,7 @@ mod tests {
         m.data = Some(MachineData {
             host: Some(name.into()),
             version: Some("0.9.5".into()),
+            protocol: Some(22),
             sessions: vec![SessionInfo {
                 name: session.into(),
                 running: true,

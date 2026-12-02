@@ -198,6 +198,13 @@ pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     ))
 }
 
+/// The protocol number in `herdr status client`'s answer (its `protocol: 22` line), if any.
+pub fn parse_client_protocol(text: &str) -> Option<u32> {
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix("protocol:"))
+        .and_then(|n| n.trim().parse().ok())
+}
+
 pub fn version_ok(v: (u32, u32, u32)) -> bool {
     v >= MIN_VERSION
 }
@@ -249,6 +256,18 @@ mod tests {
     fn reports_herdr_errors_plainly() {
         let err = parse_snapshot("error: unknown command 'api'\n").unwrap_err();
         assert_eq!(err, "error: unknown command 'api'");
+    }
+
+    #[test]
+    fn reads_the_client_protocol() {
+        let text =
+            "version: 0.9.5\nchannel: stable\nprotocol: 22\nendpoint_protocol_generation: 1\n";
+        assert_eq!(parse_client_protocol(text), Some(22));
+        assert_eq!(
+            parse_client_protocol("error: unrecognized subcommand"),
+            None
+        );
+        assert_eq!(parse_client_protocol(""), None);
     }
 
     #[test]

@@ -160,9 +160,11 @@ board is empty; the empty view shows these keys and how to reach Misc conversati
 Kerdr reads every machine you list, over SSH, with one round trip per read and one shared SSH
 connection per machine. It never answers a prompt for you. Jumping into a card on another
 machine uses `herdr --remote`, so herdr draws on your machine and the agents keep running on
-theirs. If that session was started by an older herdr than yours, `herdr --remote` would stop to
-ask whether to restart it, which stops its agents, so Kerdr runs herdr there over plain SSH
-instead until the versions match. If this machine's herdr can't be started for `herdr --remote` (it
+theirs, and Ctrl+V of an image on your clipboard pastes it there. If that session was started by
+an older herdr than yours that speaks another protocol (`herdr status client` says which),
+`herdr --remote` would stop to ask whether to restart it, which stops its agents, so Kerdr runs
+herdr there over plain SSH instead until they match; a window drawn that way can't take a pasted
+image. An older herdr on the same protocol is reached with `herdr --remote` as usual. If this machine's herdr can't be started for `herdr --remote` (it
 isn't installed here, say), Kerdr goes in the same way, that machine's own herdr over SSH, on the
 same session; for a session on this machine with no herdr, it says where it looked.
 

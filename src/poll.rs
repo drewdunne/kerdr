@@ -156,6 +156,10 @@ impl Conn {
 pub struct MachineData {
     pub host: Option<String>,
     pub version: Option<String>,
+    /// The protocol this machine's herdr client speaks (`herdr status client`), when it says.
+    /// A session whose server speaks the same one can be reached with `herdr --remote` even
+    /// when that server is an older herdr (intent 0939).
+    pub protocol: Option<u32>,
     pub sessions: Vec<SessionInfo>,
     pub snapshots: BTreeMap<String, Result<Snapshot, String>>,
     /// Whether Kerdr's two keys are in that machine's herdr config (`kerdr herdr-keys --install`).
@@ -652,6 +656,9 @@ fn build_script_within(herdr: &str, feed: Option<&str>, list_most: Duration) -> 
     ));
     s.push_str(&format!("echo '{MARK}version'; \"$H\" --version 2>&1\n"));
     s.push_str(&format!(
+        "echo '{MARK}client'; \"$H\" status client 2>/dev/null\n"
+    ));
+    s.push_str(&format!(
         "echo '{MARK}keys'; grep -q kerdr_jump \"${{HERDR_CONFIG_PATH:-$HOME/.config/herdr/config.toml}}\" 2>/dev/null && echo yes || echo no\n"
     ));
     s.push_str(&format!(
@@ -687,6 +694,7 @@ pub struct Sections {
     pub host: Option<String>,
     pub missing: bool,
     pub version: Option<String>,
+    pub client: Option<String>,
     pub sessions: Option<String>,
     pub keys: Option<bool>,
     pub snapshots: Vec<(String, String)>,
@@ -704,6 +712,7 @@ pub fn split_sections(text: &str) -> Sections {
             match name.as_str() {
                 "host" => out.host = Some(body.trim().to_string()),
                 "version" => out.version = Some(body.trim().to_string()),
+                "client" => out.client = Some(body),
                 "sessions" => out.sessions = Some(body),
                 "keys" => out.keys = Some(body.trim() == "yes"),
                 "feed" => out.feed = Some(body),
@@ -806,6 +815,10 @@ fn read(target: &Target, out: &transport::Output, feed_due: bool) -> Result<Mach
     Ok(MachineData {
         host: sections.host,
         version: herdr::parse_version(&version_text).map(herdr::version_string),
+        protocol: sections
+            .client
+            .as_deref()
+            .and_then(herdr::parse_client_protocol),
         sessions,
         snapshots,
         keys: sections.keys.unwrap_or(false),
